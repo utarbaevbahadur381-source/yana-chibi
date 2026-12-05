@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Яна Чиби</title>
+<style>
+:root{--bg:#1b1630;--fg:#fff;--card:#2b2450;--acc:#ff7ac6;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){--bg:#1b1630;--fg:#fff;--card:#2b2450}}
+:root[data-theme="dark"]{--bg:#1b1630;--fg:#fff;--card:#2b2450}
+html,body{height:100%;margin:0;overflow:hidden;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;touch-action:none;user-select:none}
+canvas{display:block;width:100%;height:100%}
+#hud{position:fixed;left:10px;top:calc(10px + env(safe-area-inset-top,0px));font-size:20px;font-weight:700;text-shadow:0 2px 4px #000}
+#btns{position:fixed;right:10px;top:calc(10px + env(safe-area-inset-top,0px));display:flex;gap:8px}
+button{background:var(--acc);color:#222;border:0;border-radius:12px;padding:10px 14px;font-size:16px;font-weight:700}
+#ov{position:fixed;inset:0;background:rgba(10,6,25,.88);display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;text-align:center;padding:16px;overflow:auto}
+.it{background:var(--card);border-radius:12px;padding:8px 12px;display:flex;justify-content:space-between;align-items:center;gap:10px;width:min(320px,90vw)}
+</style></head><body>
+<canvas id="c"></canvas>
+<div id="hud"></div>
+<div id="btns"><button id="bm">🗺</button><button id="bs">🛍</button></div>
+<div id="ov"></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),ov=document.getElementById('ov'),hud=document.getElementById('hud');
+let W,H;function rs(){W=cv.width=innerWidth;H=cv.height=innerHeight}addEventListener('resize',rs);rs();
+const WS=2400;
+let save={coins:0,own:['none'],hat:'none'};
+try{const s=localStorage.getItem('yana');if(s)save=Object.assign(save,JSON.parse(s))}catch(e){}
+function sv(){try{localStorage.setItem('yana',JSON.stringify(save))}catch(e){}}
+const ITEMS=[{id:'none',n:'Без шапки',p:0},{id:'cloud',n:'☁️ Шапочка Клауда',p:30},{id:'bow',n:'🎀 Бантик',p:20},{id:'halo',n:'😇 Нимб',p:45},{id:'crown',n:'👑 Корона',p:60}];
+let st={run:false,paused:true,t:0,run$:0};
+let p,coins,mons,deco;
+const rnd=(a,b)=>a+Math.random()*(b-a);
+function biome(x,y){return x<WS/2?(y<WS/2?0:2):(y<WS/2?1:3)} // 0 трава,1 пустыня,2 снег,3 болото
+const BC=['#5aa65a','#d9c27a','#dfeaf2','#4b3d63'],BN=['Луг','Пустыня','Снег','Болото'],MC=['#ff6fa3','#e8872e','#6fa8ff','#8be04a'];
+function init(){
+  p={x:WS/2,y:WS/2,hp:3,inv:0,mv:false};
+  coins=[];for(let i=0;i<60;i++)coins.push({x:rnd(40,WS-40),y:rnd(40,WS-40)});
+  mons=[];for(let i=0;i<16;i++){const x=rnd(100,WS-100),y=rnd(100,WS-100);if(Math.hypot(x-p.x,y-p.y)<350){i--;continue}mons.push({x,y,vx:0,vy:0,w:0,b:biome(x,y)})}
+  deco=[];for(let i=0;i<120;i++)deco.push({x:rnd(0,WS),y:rnd(0,WS),k:Math.random()<.5});
+  st.run$=0;st.run=true;st.paused=false;ov.style.display='none';
+}
+// input
+const keys={};addEventListener('keydown',e=>keys[e.key.toLowerCase()]=1);addEventListener('keyup',e=>keys[e.key.toLowerCase()]=0);
+let js=null;
+cv.addEventListener('pointerdown',e=>{js={ox:e.clientX,oy:e.clientY,x:e.clientX,y:e.clientY,id:e.pointerId}});
+cv.addEventListener('pointermove',e=>{if(js&&e.pointerId===js.id){js.x=e.clientX;js.y=e.clientY}});
+const up=e=>{if(js&&e.pointerId===js.id)js=null};cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+function dir(){let dx=0,dy=0;
+  if(keys.a||keys.arrowleft)dx--;if(keys.d||keys.arrowright)dx++;if(keys.w||keys.arrowup)dy--;if(keys.s||keys.arrowdown)dy++;
+  if(js){dx=Math.max(-1,Math.min(1,(js.x-js.ox)/45));dy=Math.max(-1,Math.min(1,(js.y-js.oy)/45))}
+  const l=Math.hypot(dx,dy);if(l>1){dx/=l;dy/=l}return[dx,dy]}
+// update
+function upd(dt){
+  st.t+=dt;const[dx,dy]=dir();p.mv=Math.abs(dx)+Math.abs(dy)>.1;
+  p.x=Math.max(10,Math.min(WS-10,p.x+dx*190*dt));p.y=Math.max(10,Math.min(WS-10,p.y+dy*190*dt));
+  if(p.inv>0)p.inv-=dt;
+  coins.forEach(c=>{if(Math.hypot(c.x-p.x,c.y-p.y)<28){c.x=rnd(40,WS-40);c.y=rnd(40,WS-40);save.coins++;st.run$++;sv()}});
+  mons.forEach(m=>{
+    const d=Math.hypot(p.x-m.x,p.y-m.y);let sp=60;
+    if(d<280){m.vx=(p.x-m.x)/d;m.vy=(p.y-m.y)/d;sp=95}
+    else{m.w-=dt;if(m.w<=0){const a=rnd(0,6.28);m.vx=Math.cos(a);m.vy=Math.sin(a);m.w=rnd(1,3)}}
+    m.x=Math.max(20,Math.min(WS-20,m.x+m.vx*sp*dt));m.y=Math.max(20,Math.min(WS-20,m.y+m.vy*sp*dt));
+    if(d<28&&p.inv<=0){p.hp--;p.inv=1.4;m.x-=m.vx*60;m.y-=m.vy*60;if(p.hp<=0)over()}
+  });
+  hud.textContent='❤️'.repeat(Math.max(p.hp,0))+'  🪙 '+save.coins;
+}
+function over(){st.run=false;st.paused=true;
+  ov.innerHTML='<h1>Монстр победил 💀</h1><p>Монет за забег: '+st.run$+'</p><button id="a">Играть снова</button><button id="b">🛍 Магазин</button>';
+  ov.style.display='flex';a.onclick=init;b.onclick=shop}
+// drawing
+function hat(id,y){
+  if(id==='cloud'){ctx.fillStyle='#fff';[[-9,0,8],[0,-4,10],[9,0,8]].forEach(c=>{ctx.beginPath();ctx.arc(c[0],y+c[1]-4,c[2],0,7);ctx.fill()});ctx.fillStyle='#cfe8ff';ctx.fillRect(-12,y,24,3)}
+  if(id==='bow'){ctx.fillStyle='#ff4f9a';ctx.beginPath();ctx.moveTo(10,y+4);ctx.lineTo(22,y-4);ctx.lineTo(22,y+12);ctx.closePath();ctx.fill();ctx.beginPath();ctx.moveTo(10,y+4);ctx.lineTo(0,y-4);ctx.lineTo(0,y+12);ctx.closePath();ctx.fill()}
+  if(id==='halo'){ctx.strokeStyle='#ffd84a';ctx.lineWidth=3;ctx.beginPath();ctx.ellipse(0,y-6,13,4,0,0,7);ctx.stroke()}
+  if(id==='crown'){ctx.fillStyle='#ffc933';ctx.beginPath();ctx.moveTo(-12,y+4);ctx.lineTo(-12,y-8);ctx.lineTo(-5,y-1);ctx.lineTo(0,y-11);ctx.lineTo(5,y-1);ctx.lineTo(12,y-8);ctx.lineTo(12,y+4);ctx.closePath();ctx.fill()}
+}
+function yana(x,y,moving,hatId,scale){
+  const b=moving?Math.sin(st.t*14)*2:0;ctx.save();ctx.translate(x,y);ctx.scale(scale,scale);
+  ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(0,2,15,5,0,0,7);ctx.fill();
+  ctx.fillStyle='#222';ctx.fillRect(-8,-9,6,9);ctx.fillRect(2,-9,6,9);
+  ctx.fillStyle='#111';ctx.beginPath();ctx.roundRect(-11,-26+b,22,19,6);ctx.fill();
+  ctx.fillStyle='#7a5d44';ctx.beginPath();ctx.ellipse(0,-36+b,21,22,0,0,7);ctx.fill();
+  ctx.fillStyle='#d9d27a';ctx.beginPath();ctx.ellipse(-16,-22+b,6,9,0,0,7);ctx.ellipse(16,-22+b,6,9,0,0,7);ctx.fill();
+  ctx.fillStyle='#ffe0d0';ctx.beginPath();ctx.arc(0,-34+b,17,0,7);ctx.fill();
+  ctx.fillStyle='#7a5d44';ctx.beginPath();ctx.arc(0,-36+b,17,3.3,6.1);ctx.lineTo(0,-40+b);ctx.fill();
+  ctx.fillStyle='#111';[-6,6].forEach(ex=>{ctx.beginPath();ctx.arc(ex,-32+b,3.4,0,7);ctx.fill()});
+  ctx.fillStyle='#8fb0c4';[-6,6].forEach(ex=>{ctx.beginPath();ctx.arc(ex+.5,-32.5+b,1.6,0,7);ctx.fill()});
+  ctx.fillStyle='rgba(255,120,140,.5)';[-11,11].forEach(ex=>{ctx.beginPath();ctx.arc(ex,-27+b,3,0,7);ctx.fill()});
+  ctx.fillStyle='#111'; // кошачьи ушки
+  [-1,1].forEach(s=>{ctx.beginPath();ctx.moveTo(s*5,-50+b);ctx.lineTo(s*10,-62+b);ctx.lineTo(s*18,-46+b);ctx.closePath();ctx.fill()});
+  hat(hatId,-52+b);ctx.restore();
+}
+function mon(m){const b=Math.sin(st.t*6+m.x)*2;ctx.save();ctx.translate(m.x,m.y);
+  ctx.fillStyle='rgba(0,0,0,.25)';ctx.beginPath();ctx.ellipse(0,4,17,5,0,0,7);ctx.fill();
+  ctx.fillStyle=MC[m.b];ctx.beginPath();ctx.arc(0,-12+b,17,Math.PI,0);ctx.lineTo(17,0);ctx.lineTo(-17,0);ctx.fill();
+  ctx.beginPath();[-10,0,10].forEach(s=>{ctx.moveTo(s-4,-26+b);ctx.lineTo(s,-34+b);ctx.lineTo(s+4,-26+b)});ctx.fill();
+  ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-6,-14+b,4.5,0,7);ctx.arc(6,-14+b,4.5,0,7);ctx.fill();
+  ctx.fillStyle='#c00';ctx.beginPath();ctx.arc(-6,-14+b,2,0,7);ctx.arc(6,-14+b,2,0,7);ctx.fill();ctx.restore()}
+function drawMap(c,x,y,S){const k=S/WS,h=S/2;
+  c.save();c.translate(x,y);
+  [[0,0,0],[h,0,1],[0,h,2],[h,h,3]].forEach(q=>{c.fillStyle=BC[q[2]];c.fillRect(q[0],q[1],h,h)});
+  c.fillStyle='#ffd400';coins.forEach(o=>{c.fillRect(o.x*k-1,o.y*k-1,3,3)});
+  c.fillStyle='#e00';mons.forEach(o=>{c.beginPath();c.arc(o.x*k,o.y*k,3,0,7);c.fill()});
+  c.fillStyle='#fff';c.strokeStyle='#000';c.lineWidth=2;c.beginPath();c.arc(p.x*k,p.y*k,5,0,7);c.fill();c.stroke();
+  c.strokeStyle='#fff';c.lineWidth=2;c.strokeRect(0,0,S,S);c.restore()}
+function draw(){
+  const cx=p.x-W/2,cy=p.y-H/2;ctx.save();ctx.translate(-cx,-cy);
+  [[0,0,0],[WS/2,0,1],[0,WS/2,2],[WS/2,WS/2,3]].forEach(q=>{ctx.fillStyle=BC[q[2]];ctx.fillRect(q[0],q[1],WS/2,WS/2)});
+  deco.forEach(d=>{if(d.x<cx-40||d.x>cx+W+40||d.y<cy-60||d.y>cy+H+40)return;const b=biome(d.x,d.y);
+    if(d.k){ctx.fillStyle=b===3?'#2a2040':b===2?'#fff':'#3d7a3d';ctx.beginPath();ctx.arc(d.x,d.y-14,14,0,7);ctx.fill();ctx.fillStyle='#6b4a2b';ctx.fillRect(d.x-3,d.y-4,6,8)}
+    else{ctx.fillStyle='#888';ctx.beginPath();ctx.ellipse(d.x,d.y,12,8,0,0,7);ctx.fill()}});
+  coins.forEach(c=>{if(c.x<cx-20||c.x>cx+W+20||c.y<cy-20||c.y>cy+H+20)return;const s=Math.abs(Math.sin(st.t*4+c.x));ctx.fillStyle='#ffcf2e';ctx.beginPath();ctx.ellipse(c.x,c.y-8,9*Math.max(.3,s),9,0,0,7);ctx.fill();ctx.strokeStyle='#b8860b';ctx.lineWidth=2;ctx.stroke()});
+  mons.forEach(m=>{if(m.x>cx-50&&m.x<cx+W+50&&m.y>cy-50&&m.y<cy+H+50)mon(m)});
+  if(p.inv<=0||Math.floor(st.t*12)%2)yana(p.x,p.y,p.mv,save.hat,1.3);
+  ctx.strokeStyle='#fff';ctx.lineWidth=4;ctx.strokeRect(0,0,WS,WS);ctx.restore();
+  if(js){ctx.strokeStyle='rgba(255,255,255,.5)';ctx.lineWidth=3;ctx.beginPath();ctx.arc(js.ox,js.oy,45,0,7);ctx.stroke();ctx.fillStyle='rgba(255,255,255,.4)';ctx.beginPath();ctx.arc(js.ox+Math.max(-45,Math.min(45,js.x-js.ox)),js.oy+Math.max(-45,Math.min(45,js.y-js.oy)),20,0,7);ctx.fill()}
+  drawMap(ctx,10,H-130,120);ctx.fillStyle='#fff';ctx.font='12px sans-serif';ctx.fillText(BN[biome(p.x,p.y)],14,H-136);
+}
+// menus
+function shop(){
+  let h='<h2>🛍 Магазин</h2><div>🪙 '+save.coins+'</div>';
+  ITEMS.forEach(i=>{const own=save.own.includes(i.id),on=save.hat===i.id;
+    h+='<div class="it"><span>'+i.n+'</span>'+(on?'<b>надето</b>':own?'<button data-e="'+i.id+'">Надеть</button>':'<button data-b="'+i.id+'">'+i.p+' 🪙</button>')+'</div>'});
+  h+='<button id="x">Назад</button>';ov.innerHTML=h;ov.style.display='flex';st.paused=true;
+  ov.querySelectorAll('[data-e]').forEach(b=>b.onclick=()=>{save.hat=b.dataset.e;sv();shop()});
+  ov.querySelectorAll('[data-b]').forEach(b=>b.onclick=()=>{const i=ITEMS.find(t=>t.id===b.dataset.b);if(save.coins>=i.p){save.coins-=i.p;save.own.push(i.id);save.hat=i.id;sv();shop()}else b.textContent='Не хватает'});
+  x.onclick=()=>st.run?(ov.style.display='none',st.paused=false):menu();
+}
+function map(){
+  const S=Math.min(innerWidth,innerHeight)-60;ov.innerHTML='<h2>🗺 Карта</h2><canvas id="mc" width="'+S+'" height="'+S+'" style="width:'+S+'px;height:'+S+'px"></canvas><div>Луг · Пустыня · Снег · Болото</div><button id="x">Закрыть</button>';
+  ov.style.display='flex';st.paused=true;drawMap(mc.getContext('2d'),0,0,S);x.onclick=()=>{ov.style.display='none';st.paused=!st.run}}
+function menu(){
+  ov.innerHTML='<h1>Яна Чиби 🐱</h1><p>Собирай монетки, убегай от монстров!<br>Тяни пальцем по экрану (или WASD).</p><button id="a">▶ Играть</button><button id="b">🛍 Магазин</button>';
+  ov.style.display='flex';st.paused=true;a.onclick=init;b.onclick=shop}
+bm.onclick=()=>st.run&&map();bs.onclick=()=>st.run&&shop();
+let last=performance.now();
+function loop(n){const dt=Math.min(.05,(n-last)/1000);last=n;
+  if(p){if(!st.paused)upd(dt);draw()}else{ctx.fillStyle='#1b1630';ctx.fillRect(0,0,W,H)}
+  requestAnimationFrame(loop)}
+init();st.run=false;menu();requestAnimationFrame(loop);
+</script></body></html>
